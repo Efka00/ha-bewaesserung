@@ -1,0 +1,47 @@
+name: Release
+
+# Einziger Workflow im Repo (bewusst kein CI, keine Tests, kein hassfest).
+# Legt das GitHub-Release (mit Tag vX.Y.Z) automatisch an, sobald auf main
+# eine Version in manifest.json steht, für die es noch kein Release gibt.
+# Dann zeigt der Marketplace (HACS) das Update an.
+# Hintergrund: Aus Claude-Chat-Sitzungen lassen sich weder Releases anlegen
+# noch Tags pushen, ein normaler Push auf main geht aber.
+# Der Release-Text kommt aus der Zeile „| X.Y.Z | ... |“ in der Tabelle unter
+# „Versionen“ im README.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version lesen, Release anlegen falls neu
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ver=$(python3 -c "import json; print(json.load(open('custom_components/bewaesserung/manifest.json'))['version'])")
+          if gh release view "v$ver" >/dev/null 2>&1; then
+            echo "Release v$ver gibt es schon – nichts zu tun."
+            exit 0
+          fi
+          grep -m1 -F -- "| $ver |" README.md \
+            | sed -E 's/^\| *[^|]+ *\| *//; s/ *\| *$//' > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::Keine Zeile für $ver in der Versionstabelle im README"
+            exit 1
+          fi
+          cat notes.md
+          gh release create "v$ver" --title "v$ver" \
+            --target "$GITHUB_SHA" --notes-file notes.md
