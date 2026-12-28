@@ -4,7 +4,7 @@ Custom Integration für [Home Assistant](https://www.home-assistant.io/) zur Ste
 
 Die Integration entscheidet selbst, **welche Zone wann wie lange** gießt: nach Uhrzeit, nach Bodenfeuchte oder auf Knopfdruck. Dabei achtet sie darauf, dass die Wasserleitung nicht überlastet wird, der Rasen Vorrang bekommt und ein Ventil nie unbemerkt offen bleibt. Alles wird in der Oberfläche von Home Assistant eingerichtet. Es sind keine Helfer (`input_boolean`, `timer` …), Automationen oder YAML nötig.
 
-> **Stand:** Version 0.5.1, im Alltag mit 17 Zonen (Tasmota- und Homematic-IP-Ventile) im Einsatz. Die Oberfläche ist nur auf Deutsch.
+> **Stand:** Version 0.6.0, im Alltag mit 17 Zonen (Tasmota- und Homematic-IP-Ventile) im Einsatz. Die Oberfläche ist nur auf Deutsch.
 
 ---
 
@@ -17,6 +17,7 @@ Die Integration entscheidet selbst, **welche Zone wann wie lange** gießt: nach 
 - [Installation](#installation)
 - [Einrichtung](#einrichtung)
 - [Entities](#entities)
+- [Die Seite „Bewässerung“](#die-seite-bewässerung)
 - [Bedienung im Alltag](#bedienung-im-alltag)
 - [Ausblasen im Winter](#ausblasen-im-winter)
 - [Betriebsarten einer Zone](#betriebsarten-einer-zone)
@@ -41,6 +42,7 @@ Die Integration entscheidet selbst, **welche Zone wann wie lange** gießt: nach 
 - **Abkühlzeit (Cooldown)** nach jedem Lauf und ein **Tageslimit** im Feuchtemodus.
 - **Schutz vor offenen Ventilen:** Watchdog für von Hand geöffnete Ventile, Erkennung nicht erreichbarer Ventile, bei Homematic IP zusätzlich die Selbstabschaltung im Gerät.
 - **Ausblasen im Winter:** bläst die Zonen nacheinander mit dem Kompressor aus, mit Pausen für den Kompressor.
+- **Eigene Seite** in der Seitenleiste für Handy und PC: Garten, Tagesplan und Ausblasen auf einen Blick.
 - **Push-Nachrichten** bei Fehlern (optional).
 - **Klartext-Status** je Zone: was sie gerade tut und warum.
 
@@ -172,6 +174,19 @@ Die Entity-IDs entstehen aus den Gerätenamen. Bei einer Zone „Zone 3 Gemüse�
 | **Letzte Bewässerung** | Zeitstempel | Start des letzten Laufs. |
 | **Ende** | Zeitstempel | Während eines Laufs das geplante Ende, sonst das tatsächliche Ende des letzten Laufs. |
 | **Läufe heute** | Zähler | Starts seit dem letzten Reset, Handstarts eingeschlossen. |
+
+---
+
+## Die Seite „Bewässerung“
+
+Nach der Einrichtung steht „Bewässerung“ in der Seitenleiste. Die Seite findet alle Zonen selbst, einzustellen ist nichts. Geschaltet wird über die Entities der Integration, deshalb gelten dort dieselben Regeln wie überall in Home Assistant.
+
+- **Garten:** oben, was gerade läuft, wie lange noch und was danach kommt. Darunter jede Zone als Kachel oder in einer Liste, nach Verteiler oder die trockenste zuerst. Das Wasser im Boden steht so hoch wie die Bodenfeuchte, die gestrichelte Linie ist der Sollwert. Der runde Knopf startet und stoppt.
+- **Zone antippen:** Bodenfeuchte der letzten sieben Tage, Modus, Laufzeit, Sollwert, Tageslimit und Startzeit. Die Kurve braucht einen Sensor, den Home Assistant aufzeichnet.
+- **Heute:** Tagesplan aller Zonen und der Ablauf mit Uhrzeit, Dauer und Anlass jedes Laufs.
+- **Ausblasen:** starten, abbrechen und zusehen, welche Leitung dran ist, siehe [Ausblasen im Winter](#ausblasen-im-winter).
+
+**Bilder:** Das Bild einer Zone richtet sich nach ihrem Namen. Erkannt werden zum Beispiel Erdbeer, Hochbeet, Gemüse, Pool, Hecke, Mauer, Schrägbeet oder Hang, Kasten, Balkon, Spielhaus, Carport, Randstreifen und Vorgarten. Rasenzonen haben eigene Bilder. Passt nichts, bekommt die Zone ein allgemeines Beet.
 
 ---
 
@@ -336,7 +351,7 @@ Push-Nachrichten kommen je Ursache **nur einmal**, bis der Fehler behoben ist. E
 
 ## Dashboard-Beispiel
 
-Eine Markdown-Karte, die alle laufenden Zonen mit Restzeit zeigt. Sie findet die Zonen automatisch und muss bei neuen Zonen nicht angepasst werden:
+Wer die Zonen lieber in einem eigenen Dashboard hat: eine Markdown-Karte, die alle laufenden Zonen mit Restzeit zeigt. Sie findet die Zonen automatisch und muss bei neuen Zonen nicht angepasst werden:
 
 ```jinja
 {%- set laufend = integration_entities('bewaesserung')
@@ -363,7 +378,7 @@ Für Bedienung und Einstellungen reichen die normalen Kacheln (`tile`) der Zonen
 
 Die Integration speichert ihre Daten selbst im Speicher von Home Assistant (`.storage/bewaesserung.<id>`), nicht in Helfern:
 
-- **Gespeichert:** Automatik an/aus, je Zone Modus, Startzeit, Laufzeit, Sollwert, Wiederholungen, letzte Bewässerung, letztes Ende, Zähler, Freigabe und Handstart.
+- **Gespeichert:** Automatik an/aus, je Zone Modus, Startzeit, Laufzeit, Sollwert, Wiederholungen, letzte Bewässerung, letztes Ende, Zähler, Freigabe und Handstart. Dazu das Ergebnis des letzten Ausblasens und die Läufe der letzten 8 Tage für die Seite.
 - **Nicht gespeichert:** Nachholaufträge und geplante Starts im Startabstand. Sie verfallen beim Neustart.
 
 Nach dem Start wartet die Integration 10 Sekunden, bis die Ventile verfügbar sind, und rechnet dann normal weiter.
@@ -394,6 +409,7 @@ Im Echtbetrieb ist ein Neustart mitten in einem Lauf noch nicht geprüft, siehe 
 
 | Version | Änderungen |
 |---|---|
+| 0.6.0 | Neu: **eigene Seite „Bewässerung“** in der Seitenleiste für Handy und PC, mit allen Zonen, Bodenfeuchte der letzten sieben Tage, Tagesplan und Ausblasen. Dafür merkt sich die Integration die Läufe der letzten 8 Tage. |
 | 0.5.1 | *Konfigurieren* ist gesperrt, solange ausgeblasen wird, statt das Ausblasen still abzubrechen. Die Kompressor-Steckdose darf nicht zugleich Ventil einer Zone sein, sonst schaltet deren Watchdog den Kompressor ab. |
 | 0.5.0 | Neu: **Ausblasen im Winter** mit Kompressor-Steckdose, Gruppen und Pausen. Außerdem warten die Rückkehr eines Ventils und die Prüfung nach dem Neustart 15 s auf den echten Zustand. Tasmota meldet nach dem Verbinden kurz „aus“, was sonst einen laufenden Lauf beendet oder eine falsche Push-Nachricht ausgelöst hätte. |
 | 0.4.5 | Ein nicht erreichbares Ventil bricht den laufenden Lauf nicht mehr ab, er zählt bis zu seinem Ende weiter. Ist er bei der Rückkehr des Ventils schon vorbei, wird es sofort geschlossen statt erst nach dem Extern-Watchdog. Startfenster über Mitternacht möglich (z. B. 22:00–06:00). |

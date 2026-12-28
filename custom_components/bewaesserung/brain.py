@@ -81,6 +81,7 @@ from .const import (
     MODUS_AUS,
     MODUS_FEUCHTE,
     MODUS_ZEIT,
+    PROTOKOLL_TAGE,
     SENSOR_MAX_GUELTIG,
     SENSOR_MIN_GUELTIG,
     ST_AUS,
@@ -148,6 +149,7 @@ class Zone:
         self.zustand = ST_AUS
         self.grund = ""
         self.sensorfehler = False
+        self.prio = 0.0
 
         # Geplante Rückrufe der Hand.
         self.ende_abbruch: CALLBACK_TYPE | None = None
@@ -297,6 +299,13 @@ class Anlage:
         for sid in list(speicher):
             if sid not in self.zonen:
                 del speicher[sid]
+        # Offene Läufe, deren Zone nicht mehr läuft, abschließen.
+        laeufe = self.daten.setdefault("protokoll", [])
+        for lauf in laeufe:
+            zone = self.zonen.get(lauf["zone"])
+            if lauf["bis"] is None and (zone is None or not zone.freigabe):
+                ende = zone.s.get("letztes_ende") if zone else None
+                lauf["bis"] = max(lauf["von"], ende or lauf["von"])
         # Neustart mitten im Ausblasen: nicht fortsetzen. Das offene Ventil
         # schließt _nachschliessen, die Steckdose der erste Zyklus.
         anlage = self.daten["anlage"]
@@ -441,6 +450,14 @@ class Anlage:
         except (ValueError, TypeError):
             _LOGGER.warning("Unerwarteter Wert bei %s: %r", entity_id, roh)
             return None
+
+    def feuchte(self, zone: Zone) -> float | None:
+        """Plausible Bodenfeuchte in Prozent, sonst None."""
+        wert = self._zahl(zone.sensor)
+        if (wert is None
+                or not SENSOR_MIN_GUELTIG <= wert <= SENSOR_MAX_GUELTIG):
+            return None
+        return wert
 
     def _melde(self, schluessel: str, text: str) -> None:
         """Push-Nachricht, aber jede Fehlerursache nur einmal."""
@@ -1049,8 +1066,8 @@ class Anlage:
 
         for b in bewertungen:
             z = b["zone"]
-            z.zustand, z.grund, z.sensorfehler = (
-                b["zustand"], b["grund"], b["sensorfehler"])
+            z.zustand, z.grund, z.sensorfehler, z.prio = (
+                b["zustand"], b["grund"], b["sensorfehler"], b["prio"])
 
         # --- Nach dem Start: Ventil und Lauf passen nicht zusammen -----
         # Eigene Läufe haben ihre Freigabe im Store (oder werden oben
@@ -1107,6 +1124,7 @@ class Anlage:
         Restlaufzeit zu Ende. Das Ventil ist bereits offen.
         """
         zone.s["freigabe"] = True
+        self._protokoll_auf(zone, "Übernommen", dt_util.now())
         self._ende_planen(zone)
         _LOGGER.info("%s: unterbrochener Lauf übernommen", zone.titel)
 
@@ -1176,6 +1194,7 @@ class Anlage:
         Nachholauftrag: Startzeitpunkt künstlich zurückdatiert, sodass
         die normale Laufzeitrechnung genau die Restzeit übrig lässt.
         """
+        self._protokoll_auf(zone, self._startart(zone, rest_minuten), jetzt)
         if rest_minuten is not None:
             versatz = zone.laufzeit - rest_minuten
             if versatz > 0:
@@ -1195,6 +1214,28 @@ class Anlage:
                      zone.laufzeit, zone.verteiler)
         await self._hand_ein(zone)
 
+    def _startart(self, zone: Zone, rest_minuten: float | None) -> str:
+        """Warum die Zone startet, für das Protokoll."""
+        if rest_minuten is not None:
+            return "Nachgeholt"
+        if zone.handstart:
+            return "Hand"
+        if (zone.modus == MODUS_FEUCHTE and not zone.rasen
+                and self.feuchte(zone) is not None):
+            return "Feuchtigkeit"
+        return "Zeit"
+
+    def _protokoll_auf(self, zone: Zone, art: str, jetzt: datetime) -> None:
+        """Lauf ins Protokoll schreiben, das Ende trägt _freigabe_aus ein."""
+        laeufe = self.daten["protokoll"]
+        if any(p["zone"] == zone.id and p["bis"] is None for p in laeufe):
+            return
+        ab = (jetzt - timedelta(days=PROTOKOLL_TAGE)).isoformat()
+        self.daten["protokoll"] = [
+            p for p in laeufe if p["bis"] is None or p["von"] >= ab]
+        self.daten["protokoll"].append({
+            "zone": zone.id, "von": jetzt.isoformat(), "bis": None, "art": art})
+
     async def _freigabe_aus(self, zone: Zone, grund: str) -> None:
         """Freigabe zurückziehen, Handstart unverändert."""
         if zone.freigabe:
@@ -1202,6 +1243,9 @@ class Anlage:
             geplant = zone.ende
             ende = min(jetzt, geplant) if geplant else jetzt
             zone.s["letztes_ende"] = ende.isoformat()
+            for lauf in self.daten["protokoll"]:
+                if lauf["zone"] == zone.id and lauf["bis"] is None:
+                    lauf["bis"] = max(lauf["von"], ende.isoformat())
         zone.s["freigabe"] = False
         await self._hand_aus(zone)
         _LOGGER.info("%s beendet (%s)", zone.titel, grund)
@@ -1222,6 +1266,11 @@ class Anlage:
     @property
     def ausblasen_aktiv(self) -> bool:
         return self._ausblasen is not None
+
+    @property
+    def ausblasen_stand(self) -> dict[str, Any] | None:
+        """Laufender Ablauf: phase, zone, bis, nr, gesamt, ausgelassen."""
+        return self._ausblasen
 
     def ausblas_zonen(self) -> list[Zone]:
         """Alle Zonen außer Rasen und den abgewählten, nach Nummer."""
@@ -1260,7 +1309,8 @@ class Anlage:
                 if zone.freigabe or zone.handstart:
                     await self._beende(zone, "Ausblasen")
             self._ausblasen = {"phase": "start", "zone": None, "bis": None,
-                               "nr": 0, "gesamt": len(zonen)}
+                               "nr": 0, "gesamt": len(zonen),
+                               "ausgelassen": []}
             self.daten["anlage"]["ausblasen"] = True
             self.speichern()
             self._ausblasen_task = self.hass.async_create_background_task(
@@ -1317,7 +1367,7 @@ class Anlage:
         abstand = float(o[CONF_START_ABSTAND])
         assert self._ausblasen is not None
         fertig = 0
-        ausgelassen: list[str] = []
+        ausgelassen: list[Zone] = self._ausblasen["ausgelassen"]
         fertig_ok = False
         grund = ""
         try:
@@ -1333,7 +1383,7 @@ class Anlage:
                 elif abstand:
                     await self._ausblasen_warten("wechsel", abstand)
                 if not self._ist_verfuegbar(zone.ventil):
-                    ausgelassen.append(zone.titel)
+                    ausgelassen.append(zone)
                     continue
                 if zone.hmip_abschaltung and self._ist_hmip(zone.ventil):
                     await self._dienst(
@@ -1345,7 +1395,7 @@ class Anlage:
                 self.daten["anlage"]["ausblasen_zone"] = zone.id
                 self.speichern()
                 if not await self._ventil(zone, True):
-                    ausgelassen.append(zone.titel)
+                    ausgelassen.append(zone)
                     await self._ausblasen_schliessen(zone)
                     continue
                 await self._ausblasen_warten("zone", dauer, zone)
@@ -1378,7 +1428,10 @@ class Anlage:
                 if grund:
                     text += f" {grund}."
             if ausgelassen:
-                text += " Nicht erreichbar: " + ", ".join(ausgelassen) + "."
+                text += " Nicht erreichbar: " + ", ".join(
+                    z.titel for z in ausgelassen) + "."
+            self.daten["anlage"]["ausgeblasen"] = {
+                "am": dt_util.now().isoformat(), "text": text}
             _LOGGER.info("%s", text)
             self._gemeldete_fehler.discard("ausblasen")
             self._melde("ausblasen", text)

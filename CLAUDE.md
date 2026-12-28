@@ -15,6 +15,18 @@ Oberfläche und im Chat: Deutsch.
 - **GitHub Actions:** nur `.github/workflows/release.yml`. Kein CI, keine
   Tests, kein hassfest im Repo – Martin will das so.
 
+## Die Seite in der Seitenleiste
+
+- `seite.py` meldet das Panel an und schickt den Stand (`bewaesserung/abonnieren`).
+  Geschaltet wird nur über die Entities, die Seite hat keine eigenen Befehle.
+- `seite/panel.js` = Verbindung zu HA, `seite/bewaesserung-seite.js` = Oberfläche
+  (Lit ohne Build), `seite/bilder.js` = Zonenbilder nach Namen, `lit.js` und
+  Schriften liegen bei (`LIZENZEN.txt`).
+- Die Version steht in der Adresse der Dateien. Nach jeder Änderung an `seite/`
+  muss sie steigen, sonst zeigen Browser den alten Stand.
+- `brain.py`: Ändern sich Status- oder Grundtexte, `satz()` in
+  `bewaesserung-seite.js` anpassen.
+
 ## Ablauf einer Änderung (geht komplett aus einem Claude-Chat)
 
 1. Code ändern, mit `python3 -m py_compile custom_components/bewaesserung/*.py`

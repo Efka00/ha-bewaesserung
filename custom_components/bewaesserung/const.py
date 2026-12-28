@@ -48,6 +48,9 @@ ANLAGE_DEFAULTS = {
 SENSOR_MIN_GUELTIG = 1.0
 SENSOR_MAX_GUELTIG = 99.0
 
+# So viele Tage bleiben die Läufe im Protokoll der Seite.
+PROTOKOLL_TAGE = 8
+
 # Zykluszeit des Brain in Sekunden (fest).
 ZYKLUS_SEKUNDEN = 30
 

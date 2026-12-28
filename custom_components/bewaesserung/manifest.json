@@ -1,14 +1,15 @@
 {
   "domain": "bewaesserung",
   "name": "Bewässerung",
+  "after_dependencies": ["frontend", "panel_custom"],
   "codeowners": ["@Efka00"],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": ["http", "websocket_api"],
   "documentation": "https://github.com/Efka00/ha-bewaesserung",
   "integration_type": "hub",
   "iot_class": "calculated",
   "issue_tracker": "https://github.com/Efka00/ha-bewaesserung/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.5.1"
+  "version": "0.6.0"
 }

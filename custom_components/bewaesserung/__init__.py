@@ -5,8 +5,10 @@ from __future__ import annotations
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.typing import ConfigType
 
+from . import seite
 from .brain import Anlage
 from .const import DOMAIN
 
@@ -19,7 +21,15 @@ PLATFORMS: list[Platform] = [
     Platform.TIME,
 ]
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 type BewaesserungConfigEntry = ConfigEntry[Anlage]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Dateien und Befehle der Seite bereitstellen."""
+    await seite.async_vorbereiten(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant,
@@ -47,6 +57,7 @@ async def async_setup_entry(hass: HomeAssistant,
     entry.runtime_data = anlage
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     anlage.async_start()
+    await seite.async_anlegen(hass, entry, anlage)
     # Optionen geändert oder Zone hinzugefügt/bearbeitet/gelöscht -> neu laden.
     entry.async_on_unload(entry.add_update_listener(_neu_laden))
     return True
@@ -58,6 +69,11 @@ async def async_unload_entry(hass: HomeAssistant,
     gespeichert und wird nach dem Laden übernommen."""
     await entry.runtime_data.async_stop()
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: ConfigEntry) -> None:
+    """Integration entfernt: Die Seite geht mit."""
+    seite.entfernen(hass)
 
 
 async def _neu_laden(hass: HomeAssistant, entry: ConfigEntry) -> None:
